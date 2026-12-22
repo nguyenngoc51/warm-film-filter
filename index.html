@@ -47,7 +47,7 @@
   <div id="tag">Ảnh gốc</div>
 </div>
 
-<div id="res"><p>Nhấn giữ vào ảnh → chọn <b>Lưu ảnh</b> / Save image</p><img id="resimg" alt=""><button class="sec" onclick="document.getElementById('res').style.display='none'">Đóng</button></div>
+<div id="res"><p>Bấm <b>Lưu vào Ảnh</b> → chọn <b>Lưu hình ảnh</b>. Hoặc nhấn giữ vào ảnh.</p><img id="resimg" alt=""><button id="share" style="margin:10px 0">Lưu vào Ảnh / Chia sẻ</button><button class="sec" onclick="document.getElementById('res').style.display='none'">Đóng</button></div>
 <script>
 const DEF = {strength:100, warmth:100, fade:100, contrast:100, sat:100, vignette:100, grain:100};
 const LABELS = {strength:'Độ mạnh', warmth:'Độ ấm', fade:'Đen nâng / trắng kem', contrast:'Tương phản', sat:'Bão hòa', vignette:'Vignette', grain:'Grain (hạt phim)'};
@@ -140,6 +140,13 @@ drop.onclick=()=>fileEl.click();
 ['dragleave','drop'].forEach(ev=>document.body.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
 document.body.addEventListener('drop',e=>loadFile(e.dataTransfer.files[0]));
 
+document.getElementById('share').onclick=async()=>{
+  const f=new File([window._blob],'anh_film.jpg',{type:'image/jpeg'});
+  try{
+    if(navigator.canShare&&navigator.canShare({files:[f]})) await navigator.share({files:[f]});
+    else { const a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download='anh_film.jpg'; a.click(); }
+  }catch(e){}
+};
 const cmp=document.getElementById('cmp'), tag=document.getElementById('tag');
 const down=()=>{showOrig=true;tag.style.display='block';schedule()}, up=()=>{showOrig=false;tag.style.display='none';schedule()};
 cmp.addEventListener('mousedown',down); window.addEventListener('mouseup',up);
@@ -152,7 +159,7 @@ document.getElementById('save').onclick = () => {
     const cx=c.getContext('2d'); cx.drawImage(srcImg,0,0);
     cx.putImageData(process(cx.getImageData(0,0,c.width,c.height)),0,0);
     c.toBlob(b=>{
-      document.getElementById('resimg').src=URL.createObjectURL(b); document.getElementById('res').style.display='flex';
+      window._blob=b; const rd=new FileReader(); rd.onload=()=>{document.getElementById('resimg').src=rd.result; document.getElementById('res').style.display='flex';}; rd.readAsDataURL(b);
       btn.textContent='Tạo ảnh để lưu'; btn.disabled=false;
     },'image/jpeg',0.95);
   },30);
