@@ -78,6 +78,7 @@ const SL = [
   ['sharpen','Độ nét',0,100,0,null],
   ['vignette','Vignette',0,300,100,null],
   ['grain','Grain (hạt phim)',0,300,100,null],
+  ['frame','Độ dày khung',0,20,0,'Khung ảnh'],
 ];
 const DEF = {}; SL.forEach(s=>DEF[s[0]]=s[4]);
 const P = {...DEF};
@@ -97,12 +98,18 @@ SL.forEach(([k,lab,mn,mx,df,grp])=>{
   ctrls.appendChild(l);
   l.querySelector('input').addEventListener('input',e=>{P[k]=+e.target.value;document.getElementById('v_'+k).textContent=P[k];markPreset(null);schedule()});
 });
+const frow=document.createElement('div');frow.className='row';
+frow.innerHTML='<select id="fstyle"><option value="even">Khung đều</option><option value="polaroid">Polaroid</option></select><select id="fcolor"><option value="#ffffff">Trắng</option><option value="#f4ecdd">Kem</option><option value="#111111">Đen</option></select>';
+ctrls.appendChild(frow);
+let frameStyle='even', frameColor='#ffffff';
+frow.querySelector('#fstyle').onchange=e=>{frameStyle=e.target.value;if(+P.frame===0){P.frame=6;syncUI()}schedule()};
+frow.querySelector('#fcolor').onchange=e=>{frameColor=e.target.value;if(+P.frame===0){P.frame=6;syncUI()}schedule()};
 function syncUI(){for(const k in DEF){document.getElementById('r_'+k).value=P[k];document.getElementById('v_'+k).textContent=P[k]}}
 const presetsEl=document.getElementById('presets');
 function markPreset(n){[...presetsEl.children].forEach(b=>b.classList.toggle('on',b.textContent===n))}
 for(const n in PRESETS){
   const b=document.createElement('button');b.className='sec chip';b.textContent=n;
-  b.onclick=()=>{Object.assign(P,DEF,PRESETS[n]);syncUI();markPreset(n);schedule()};
+  b.onclick=()=>{const fr=P.frame;Object.assign(P,DEF,PRESETS[n],{frame:fr});syncUI();markPreset(n);schedule()};
   presetsEl.appendChild(b);
 }
 markPreset('Warm Film');
@@ -114,7 +121,7 @@ document.getElementById('rotR').onclick=()=>{rot=(rot+1)%4;rebase()};
 document.getElementById('flip').onclick=()=>{flipH=!flipH;rebase()};
 document.getElementById('crop').onchange=e=>{aspect=e.target.value?e.target.value.split(':').map(Number):null;rebase()};
 document.getElementById('reset').onclick=()=>{
-  Object.assign(P,DEF);syncUI();markPreset('Warm Film');
+  Object.assign(P,DEF);frameStyle='even';frameColor='#ffffff';document.getElementById('fstyle').value='even';document.getElementById('fcolor').value='#ffffff';syncUI();markPreset('Warm Film');
   rot=0;flipH=false;aspect=null;document.getElementById('crop').value='';rebase();
 };
 
@@ -182,9 +189,19 @@ function process(srcData){
   return out;
 }
 
-function render(){pending=false; if(!base)return; ctx.putImageData(showOrig?base:process(base),0,0)}
+function compose(img,target){
+  const w=img.width,h=img.height,t=Math.round(Math.min(w,h)*P.frame/100);
+  const tc=target.getContext('2d');
+  if(t<=0){if(target.width!==w||target.height!==h){target.width=w;target.height=h}tc.putImageData(img,0,0);return}
+  const bt=frameStyle==='polaroid'?Math.round(t*3.2):t, W=w+2*t, H=h+t+bt;
+  if(target.width!==W||target.height!==H){target.width=W;target.height=H}
+  tc.fillStyle=frameColor;tc.fillRect(0,0,W,H);
+  const tmp=document.createElement('canvas');tmp.width=w;tmp.height=h;tmp.getContext('2d').putImageData(img,0,0);
+  tc.drawImage(tmp,t,t);
+}
+function render(){pending=false; if(!base)return; compose(showOrig?base:process(base),cv)}
 function schedule(){if(!pending){pending=true;requestAnimationFrame(render)}}
-function rebase(){ if(!srcImg)return; base=makeBase(1100); cv.width=base.width; cv.height=base.height; schedule(); }
+function rebase(){ if(!srcImg)return; base=makeBase(1100); schedule(); }
 
 function loadFile(file){
   if(!file||!file.type.startsWith('image/'))return;
@@ -213,7 +230,7 @@ document.getElementById('save').onclick=()=>{
   const btn=document.getElementById('save');btn.textContent='Đang xử lý…';btn.disabled=true;
   setTimeout(()=>{
     const full=makeBase(100000), out=process(full);
-    const c=document.createElement('canvas');c.width=out.width;c.height=out.height;c.getContext('2d').putImageData(out,0,0);
+    const c=document.createElement('canvas');compose(out,c);
     c.toBlob(b=>{
       window._blob=b;const rd=new FileReader();
       rd.onload=()=>{document.getElementById('resimg').src=rd.result;document.getElementById('res').style.display='flex'};
