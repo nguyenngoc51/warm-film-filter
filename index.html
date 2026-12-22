@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warm Film Filter</title>
+<meta name="claude:search" content="Photo filter tool: load a picture from your device and apply a warm, faded film look with amber tint, lifted blacks, cream highlights, grain and vignette. Sliders adjust each effect and a button compares with the original. Works on phone and desktop; similar to a Lightroom preset or Instagram filter.">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:#1b1612;color:#eadfd2;display:flex;height:100vh}
+  #side{width:290px;padding:18px;background:#241d17;overflow:auto;flex:none}
+  h1{font-size:18px;margin:0 0 14px;color:#f3c58a}
+  label{display:block;font-size:13px;margin-top:12px}
+  label span{float:right;color:#f3c58a}
+  input[type=range]{width:100%;accent-color:#e0914a}
+  button,.btn{display:block;width:100%;margin-top:10px;padding:10px;border:0;border-radius:8px;background:#e0914a;color:#2a1a0c;font-weight:600;font-size:14px;cursor:pointer;text-align:center}
+  button.sec{background:#3a3027;color:#eadfd2}
+  button:disabled{opacity:.4;cursor:default}
+  #main{flex:1;display:flex;align-items:center;justify-content:center;padding:16px;position:relative}
+  canvas{max-width:100%;max-height:100%;box-shadow:0 8px 30px #000a;display:none}
+  #drop{border:2px dashed #6b5640;border-radius:14px;padding:60px 40px;text-align:center;color:#b9a58e;cursor:pointer}
+  #drop.over{border-color:#e0914a;color:#f3c58a}
+  #tag{position:absolute;top:24px;left:28px;background:#000a;padding:4px 10px;border-radius:6px;font-size:12px;display:none}
+  small{display:block;margin-top:12px;color:#8d7b68;font-size:12px}
+  input[type=file]{display:none}
+  @media(max-width:700px){body{flex-direction:column;height:auto;min-height:100vh}#side{width:100%;order:2}#main{order:1;min-height:50vh;padding:8px}canvas{max-height:65vh}}
+  #res{position:fixed;inset:0;background:#000e;display:none;flex-direction:column;align-items:center;justify-content:center;padding:14px;z-index:9}
+  #res img{max-width:100%;max-height:75vh;border-radius:6px}
+  #res p{margin:0 0 10px;text-align:center;color:#f3c58a}
+  #res button{width:auto;padding:10px 24px}
+</style>
+</head>
+<body>
+<div id="side">
+  <h1>🎞 Warm Film Filter</h1>
+  <label class="btn" for="file" style="margin-top:0">Chọn ảnh…</label>
+  <input type="file" id="file" accept="image/*">
+  <div id="ctrls"></div>
+  <button id="cmp" class="sec" disabled>Giữ để xem ảnh gốc</button>
+  <button id="reset" class="sec">Đặt lại mặc định</button>
+  <button id="save" disabled>Tạo ảnh để lưu</button>
+  <small>Ảnh được xử lý ngay trên thiết bị, không gửi đi đâu. Ảnh lưu ra giữ nguyên độ phân giải gốc.</small>
+</div>
+<div id="main">
+  <div id="drop">Kéo thả ảnh vào đây<br>hoặc bấm để chọn</div>
+  <canvas id="cv"></canvas>
+  <div id="tag">Ảnh gốc</div>
+</div>
+
+<div id="res"><p>Nhấn giữ vào ảnh → chọn <b>Lưu ảnh</b> / Save image</p><img id="resimg" alt=""><button class="sec" onclick="document.getElementById('res').style.display='none'">Đóng</button></div>
+<script>
+const DEF = {strength:100, warmth:100, fade:100, contrast:100, sat:100, vignette:100, grain:100};
+const LABELS = {strength:'Độ mạnh', warmth:'Độ ấm', fade:'Đen nâng / trắng kem', contrast:'Tương phản', sat:'Bão hòa', vignette:'Vignette', grain:'Grain (hạt phim)'};
+const MAX = {strength:100, warmth:200, fade:200, contrast:200, sat:150, vignette:300, grain:300};
+const P = {...DEF};
+
+const ctrls = document.getElementById('ctrls');
+for (const k in DEF) {
+  const l = document.createElement('label');
+  l.innerHTML = `${LABELS[k]}<span id="v_${k}">${P[k]}%</span><input type="range" id="r_${k}" min="0" max="${MAX[k]}" value="${P[k]}">`;
+  ctrls.appendChild(l);
+  l.querySelector('input').addEventListener('input', e => {
+    P[k] = +e.target.value; document.getElementById('v_'+k).textContent = P[k]+'%'; schedule();
+  });
+}
+document.getElementById('reset').onclick = () => {
+  for (const k in DEF) { P[k]=DEF[k]; document.getElementById('r_'+k).value=DEF[k]; document.getElementById('v_'+k).textContent=DEF[k]+'%'; }
+  schedule();
+};
+
+const BLACK=[0.075,0.050,0.030], WHITE=[0.94,0.90,0.85];
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d', {willReadFrequently:true});
+let srcImg=null, prevData=null, pw=0, ph=0, showOrig=false, pending=false;
+
+function luma(r,g,b){return .2126*r+.7152*g+.0722*b}
+
+// Xử lý 1 ImageData -> ImageData mới
+function process(src, seedGrain=true) {
+  const w=src.width, h=src.height, d=src.data, out=new ImageData(w,h), o=out.data;
+  const S=P.strength/100, k=P.warmth/100, f=P.fade/100, C=0.10*P.contrast/100, SAT=1-(1-0.92)*P.sat/100*1 + (P.sat>100? (P.sat-100)/100*0.0:0);
+  const satV = 0.92 * (P.sat/100);
+  const gr = 0.035*P.grain/100*S, vg = 0.22*P.vignette/100*S;
+  const gain=[1+0.04*k, 1, 1-0.07*k];
+  const blk=BLACK.map(v=>v*f), wht=WHITE.map(v=>1-(1-v)*f);
+  const cx=w/2, cy=h/2;
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+    const i=(y*w+x)*4;
+    const r0=d[i]/255, g0=d[i+1]/255, b0=d[i+2]/255;
+    let r=Math.min(1,r0*gain[0]), g=Math.min(1,g0*gain[1]), b=Math.min(1,b0*gain[2]);
+    let l=luma(r,g,b);
+    const c=l + C*(l-0.5)*(1-Math.abs(2*l-1))*2;
+    const m=c/Math.max(l,1e-4); r*=m; g*=m; b*=m;
+    const l2=Math.min(1,Math.max(0,luma(r,g,b))), s=(1-l2)*(1-l2), hh=l2*l2;
+    r+=s*0.020+hh*0.010; g+=s*0.004+hh*0.005; b+=s*(-0.008*k)+hh*(-0.010*k);
+    const gl=luma(r,g,b);
+    r=gl+(r-gl)*satV; g=gl+(g-gl)*satV; b=gl+(b-gl)*satV;
+    r=Math.min(1,Math.max(0,r)); g=Math.min(1,Math.max(0,g)); b=Math.min(1,Math.max(0,b));
+    r=blk[0]+r*(wht[0]-blk[0]); g=blk[1]+g*(wht[1]-blk[1]); b=blk[2]+b*(wht[2]-blk[2]);
+    r=r0+(r-r0)*S; g=g0+(g-g0)*S; b=b0+(b-b0)*S;
+    if (vg>0) {
+      const dx=(x-cx)/cx, dy=(y-cy)/cy, rr=Math.sqrt(dx*dx+dy*dy)/1.414;
+      const v=1-vg*Math.pow(rr,2.2); r*=v; g*=v; b*=v;
+    }
+    if (gr>0) {
+      const n=(Math.random()+Math.random()+Math.random()-1.5)*2*gr*(1-Math.abs((r+g+b)/3-0.5)*1.2);
+      r+=n; g+=n; b+=n;
+    }
+    o[i]=Math.max(0,Math.min(255,r*255+.5)); o[i+1]=Math.max(0,Math.min(255,g*255+.5)); o[i+2]=Math.max(0,Math.min(255,b*255+.5)); o[i+3]=255;
+  }
+  return out;
+}
+
+function render() {
+  pending=false;
+  if (!prevData) return;
+  ctx.putImageData(showOrig ? prevData : process(prevData), 0, 0);
+}
+function schedule(){ if(!pending){pending=true; requestAnimationFrame(render);} }
+
+function loadFile(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  const img = new Image();
+  img.onload = () => {
+    srcImg = img;
+    const sc = Math.min(1, 1400/Math.max(img.width,img.height));
+    pw=Math.round(img.width*sc); ph=Math.round(img.height*sc);
+    cv.width=pw; cv.height=ph;
+    ctx.drawImage(img,0,0,pw,ph);
+    prevData = ctx.getImageData(0,0,pw,ph);
+    cv.style.display='block'; document.getElementById('drop').style.display='none';
+    document.getElementById('cmp').disabled=false; document.getElementById('save').disabled=false;
+    schedule();
+  };
+  img.src = URL.createObjectURL(file);
+}
+const fileEl=document.getElementById('file'), drop=document.getElementById('drop');
+fileEl.onchange=e=>loadFile(e.target.files[0]);
+drop.onclick=()=>fileEl.click();
+['dragover','dragenter'].forEach(ev=>document.body.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(ev=>document.body.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
+document.body.addEventListener('drop',e=>loadFile(e.dataTransfer.files[0]));
+
+const cmp=document.getElementById('cmp'), tag=document.getElementById('tag');
+const down=()=>{showOrig=true;tag.style.display='block';schedule()}, up=()=>{showOrig=false;tag.style.display='none';schedule()};
+cmp.addEventListener('mousedown',down); window.addEventListener('mouseup',up);
+cmp.addEventListener('touchstart',e=>{e.preventDefault();down()}); cmp.addEventListener('touchend',up);
+
+document.getElementById('save').onclick = () => {
+  const btn=document.getElementById('save'); btn.textContent='Đang xử lý…'; btn.disabled=true;
+  setTimeout(()=>{
+    const c=document.createElement('canvas'); c.width=srcImg.width; c.height=srcImg.height;
+    const cx=c.getContext('2d'); cx.drawImage(srcImg,0,0);
+    cx.putImageData(process(cx.getImageData(0,0,c.width,c.height)),0,0);
+    c.toBlob(b=>{
+      document.getElementById('resimg').src=URL.createObjectURL(b); document.getElementById('res').style.display='flex';
+      btn.textContent='Tạo ảnh để lưu'; btn.disabled=false;
+    },'image/jpeg',0.95);
+  },30);
+};
+</script>
+</body>
+</html>
