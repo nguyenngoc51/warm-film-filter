@@ -99,7 +99,7 @@ SL.forEach(([k,lab,mn,mx,df,grp])=>{
   l.querySelector('input').addEventListener('input',e=>{P[k]=+e.target.value;document.getElementById('v_'+k).textContent=P[k];markPreset(null);schedule()});
 });
 const frow=document.createElement('div');frow.className='row';
-frow.innerHTML='<select id="fstyle"><option value="even">Khung đều</option><option value="polaroid">Polaroid</option></select><select id="fcolor"><option value="#ffffff">Trắng</option><option value="#f4ecdd">Kem</option><option value="#111111">Đen</option></select>';
+frow.innerHTML='<select id="fstyle"><option value="even">Khung đều</option><option value="polaroid">Polaroid</option><option value="film">Phim 35mm</option></select><select id="fcolor"><option value="#ffffff">Trắng</option><option value="#f4ecdd">Kem</option><option value="#111111">Đen</option></select>';
 ctrls.appendChild(frow);
 let frameStyle='even', frameColor='#ffffff';
 frow.querySelector('#fstyle').onchange=e=>{frameStyle=e.target.value;if(+P.frame===0){P.frame=6;syncUI()}schedule()};
@@ -189,10 +189,29 @@ function process(srcData){
   return out;
 }
 
+function filmFrame(img,target,t){
+  const w=img.width,h=img.height,s=Math.max(14,Math.round(t*1.5)),side=Math.round(s*0.3),W=w+2*side,H=h+2*s;
+  if(target.width!==W||target.height!==H){target.width=W;target.height=H}
+  const c=target.getContext('2d');
+  c.fillStyle='#14100c';c.fillRect(0,0,W,H);
+  const tmp=document.createElement('canvas');tmp.width=w;tmp.height=h;tmp.getContext('2d').putImageData(img,0,0);
+  c.drawImage(tmp,side,s);
+  const hw=s*0.42,hh=s*0.28,pitch=s*0.66,n=Math.floor((W-hw)/pitch),x0=(W-(n-1)*pitch-hw)/2;
+  c.fillStyle='#efe3cc';
+  const hole=(x,y)=>{c.beginPath();if(c.roundRect)c.roundRect(x,y,hw,hh,hh*0.25);else c.rect(x,y,hw,hh);c.fill()};
+  for(let i=0;i<n;i++){const x=x0+i*pitch;hole(x,s*0.13);hole(x,H-s*0.13-hh)}
+  c.fillStyle='#ff9a3c';c.font='bold '+Math.max(8,Math.round(s*0.2))+'px monospace';c.textBaseline='middle';
+  const seg=s*5.2;let k=0;
+  for(let x=side;x<W-seg*0.6;x+=seg,k++){
+    c.fillText('KODAK 400',x,s*0.65);c.fillText('\u25B6 '+(k+1)+'   '+(k+1)+'A',x+s*2.6,s*0.65);
+    c.fillText('\u25B6 '+(k+1),x,H-s*0.65);c.fillText('400   '+(k+1)+'A',x+s*2.6,H-s*0.65);
+  }
+}
 function compose(img,target){
   const w=img.width,h=img.height,t=Math.round(Math.min(w,h)*P.frame/100);
   const tc=target.getContext('2d');
   if(t<=0){if(target.width!==w||target.height!==h){target.width=w;target.height=h}tc.putImageData(img,0,0);return}
+  if(frameStyle==='film'){filmFrame(img,target,t);return}
   const bt=frameStyle==='polaroid'?Math.round(t*3.2):t, W=w+2*t, H=h+t+bt;
   if(target.width!==W||target.height!==H){target.width=W;target.height=H}
   tc.fillStyle=frameColor;tc.fillRect(0,0,W,H);
