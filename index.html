@@ -4,18 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Warm Film Filter</title>
-<meta name="claude:search" content="Photo filter tool: load a picture from your device and apply a warm, faded film look with amber tint, lifted blacks, cream highlights, grain and vignette. Sliders adjust each effect and a button compares with the original. Works on phone and desktop; similar to a Lightroom preset or Instagram filter.">
+<meta name="claude:search" content="Photo editor that runs in the browser: load a picture and apply a warm, faded film look with presets, exposure, highlights, shadows, tint, sharpen, vignette, grain, rotate, flip and crop. Works on phone and desktop; similar to a Lightroom preset or Instagram filter.">
 <style>
   *{box-sizing:border-box}
   body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:#1b1612;color:#eadfd2;display:flex;height:100vh}
-  #side{width:290px;padding:18px;background:#241d17;overflow:auto;flex:none}
-  h1{font-size:18px;margin:0 0 14px;color:#f3c58a}
-  label{display:block;font-size:13px;margin-top:12px}
+  #side{width:310px;padding:16px;background:#241d17;overflow:auto;flex:none}
+  h1{font-size:18px;margin:0 0 12px;color:#f3c58a}
+  h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8d7b68;margin:18px 0 2px}
+  label{display:block;font-size:13px;margin-top:10px}
   label span{float:right;color:#f3c58a}
   input[type=range]{width:100%;accent-color:#e0914a}
   button,.btn{display:block;width:100%;margin-top:10px;padding:10px;border:0;border-radius:8px;background:#e0914a;color:#2a1a0c;font-weight:600;font-size:14px;cursor:pointer;text-align:center}
   button.sec{background:#3a3027;color:#eadfd2}
   button:disabled{opacity:.4;cursor:default}
+  .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .row button,.row select{flex:1;min-width:60px;margin:0;padding:8px 4px;font-size:13px}
+  select{border:0;border-radius:8px;background:#3a3027;color:#eadfd2}
+  .chip.on{background:#e0914a;color:#2a1a0c}
   #main{flex:1;display:flex;align-items:center;justify-content:center;padding:16px;position:relative}
   canvas{max-width:100%;max-height:100%;box-shadow:0 8px 30px #000a;display:none}
   #drop{border:2px dashed #6b5640;border-radius:14px;padding:60px 40px;text-align:center;color:#b9a58e;cursor:pointer}
@@ -23,9 +28,9 @@
   #tag{position:absolute;top:24px;left:28px;background:#000a;padding:4px 10px;border-radius:6px;font-size:12px;display:none}
   small{display:block;margin-top:12px;color:#8d7b68;font-size:12px}
   input[type=file]{display:none}
-  @media(max-width:700px){body{flex-direction:column;height:auto;min-height:100vh}#side{width:100%;order:2}#main{order:1;min-height:50vh;padding:8px}canvas{max-height:65vh}}
+  @media(max-width:700px){body{flex-direction:column;height:auto;min-height:100vh}#side{width:100%;order:2}#main{order:1;min-height:50vh;padding:8px;position:sticky;top:0;background:#1b1612;z-index:2}canvas{max-height:55vh}}
   #res{position:fixed;inset:0;background:#000e;display:none;flex-direction:column;align-items:center;justify-content:center;padding:14px;z-index:9}
-  #res img{max-width:100%;max-height:75vh;border-radius:6px}
+  #res img{max-width:100%;max-height:68vh;border-radius:6px}
   #res p{margin:0 0 10px;text-align:center;color:#f3c58a}
   #res button{width:auto;padding:10px 24px}
 </style>
@@ -35,9 +40,19 @@
   <h1>🎞 Warm Film Filter</h1>
   <label class="btn" for="file" style="margin-top:0">Chọn ảnh…</label>
   <input type="file" id="file" accept="image/*">
+
+  <h2>Kiểu có sẵn</h2>
+  <div class="row" id="presets"></div>
+
+  <h2>Xoay / cắt</h2>
+  <div class="row">
+    <button class="sec" id="rotL">⟲</button><button class="sec" id="rotR">⟳</button><button class="sec" id="flip">⇋ Lật</button>
+    <select id="crop"><option value="">Cắt: Gốc</option><option value="1:1">1:1</option><option value="4:5">4:5</option><option value="3:4">3:4</option><option value="2:3">2:3</option><option value="9:16">9:16</option><option value="16:9">16:9</option></select>
+  </div>
+
   <div id="ctrls"></div>
   <button id="cmp" class="sec" disabled>Giữ để xem ảnh gốc</button>
-  <button id="reset" class="sec">Đặt lại mặc định</button>
+  <button id="reset" class="sec">Đặt lại tất cả</button>
   <button id="save" disabled>Tạo ảnh để lưu</button>
   <small>Ảnh được xử lý ngay trên thiết bị, không gửi đi đâu. Ảnh lưu ra giữ nguyên độ phân giải gốc.</small>
 </div>
@@ -46,92 +61,141 @@
   <canvas id="cv"></canvas>
   <div id="tag">Ảnh gốc</div>
 </div>
-
 <div id="res"><p>Bấm <b>Lưu vào Ảnh</b> → chọn <b>Lưu hình ảnh</b>. Hoặc nhấn giữ vào ảnh.</p><img id="resimg" alt=""><button id="share" style="margin:10px 0">Lưu vào Ảnh / Chia sẻ</button><button class="sec" onclick="document.getElementById('res').style.display='none'">Đóng</button></div>
-<script>
-const DEF = {strength:100, warmth:100, fade:100, contrast:100, sat:100, vignette:100, grain:100};
-const LABELS = {strength:'Độ mạnh', warmth:'Độ ấm', fade:'Đen nâng / trắng kem', contrast:'Tương phản', sat:'Bão hòa', vignette:'Vignette', grain:'Grain (hạt phim)'};
-const MAX = {strength:100, warmth:200, fade:200, contrast:200, sat:150, vignette:300, grain:300};
-const P = {...DEF};
 
-const ctrls = document.getElementById('ctrls');
-for (const k in DEF) {
-  const l = document.createElement('label');
-  l.innerHTML = `${LABELS[k]}<span id="v_${k}">${P[k]}%</span><input type="range" id="r_${k}" min="0" max="${MAX[k]}" value="${P[k]}">`;
+<script>
+// key, nhãn, min, max, mặc định, nhóm
+const SL = [
+  ['strength','Độ mạnh filter',0,100,100,'Filter'],
+  ['warmth','Độ ấm',0,200,100,null],
+  ['fade','Đen nâng / trắng kem',0,200,100,null],
+  ['sat','Bão hòa',0,150,100,null],
+  ['exposure','Độ sáng',-100,100,0,'Ánh sáng'],
+  ['contrast','Tương phản',0,200,100,null],
+  ['highlights','Vùng sáng',-100,100,0,null],
+  ['shadows','Vùng tối',-100,100,0,null],
+  ['tint','Sắc xanh ↔ tím',-100,100,0,'Màu & chi tiết'],
+  ['sharpen','Độ nét',0,100,0,null],
+  ['vignette','Vignette',0,300,100,null],
+  ['grain','Grain (hạt phim)',0,300,100,null],
+];
+const DEF = {}; SL.forEach(s=>DEF[s[0]]=s[4]);
+const P = {...DEF};
+const PRESETS = {
+  'Warm Film':{},
+  'Nhẹ nhàng':{strength:60,grain:60,vignette:60},
+  'Hoàng hôn':{warmth:170,exposure:-8,contrast:120,sat:112,shadows:15,vignette:150,tint:12},
+  'Mờ ảo':{fade:170,contrast:70,sat:80,grain:150,highlights:-20,exposure:6},
+  'Đen trắng':{sat:0,warmth:30,contrast:130,grain:180,fade:120},
+  'Gốc':{strength:0,grain:0,vignette:0},
+};
+const ctrls=document.getElementById('ctrls');
+SL.forEach(([k,lab,mn,mx,df,grp])=>{
+  if(grp){const h=document.createElement('h2');h.textContent=grp;ctrls.appendChild(h)}
+  const l=document.createElement('label');
+  l.innerHTML=`${lab}<span id="v_${k}">${df}</span><input type="range" id="r_${k}" min="${mn}" max="${mx}" value="${df}">`;
   ctrls.appendChild(l);
-  l.querySelector('input').addEventListener('input', e => {
-    P[k] = +e.target.value; document.getElementById('v_'+k).textContent = P[k]+'%'; schedule();
-  });
+  l.querySelector('input').addEventListener('input',e=>{P[k]=+e.target.value;document.getElementById('v_'+k).textContent=P[k];markPreset(null);schedule()});
+});
+function syncUI(){for(const k in DEF){document.getElementById('r_'+k).value=P[k];document.getElementById('v_'+k).textContent=P[k]}}
+const presetsEl=document.getElementById('presets');
+function markPreset(n){[...presetsEl.children].forEach(b=>b.classList.toggle('on',b.textContent===n))}
+for(const n in PRESETS){
+  const b=document.createElement('button');b.className='sec chip';b.textContent=n;
+  b.onclick=()=>{Object.assign(P,DEF,PRESETS[n]);syncUI();markPreset(n);schedule()};
+  presetsEl.appendChild(b);
 }
-document.getElementById('reset').onclick = () => {
-  for (const k in DEF) { P[k]=DEF[k]; document.getElementById('r_'+k).value=DEF[k]; document.getElementById('v_'+k).textContent=DEF[k]+'%'; }
-  schedule();
+markPreset('Warm Film');
+
+// ---- hình học
+let rot=0, flipH=false, aspect=null;
+document.getElementById('rotL').onclick=()=>{rot=(rot+3)%4;rebase()};
+document.getElementById('rotR').onclick=()=>{rot=(rot+1)%4;rebase()};
+document.getElementById('flip').onclick=()=>{flipH=!flipH;rebase()};
+document.getElementById('crop').onchange=e=>{aspect=e.target.value?e.target.value.split(':').map(Number):null;rebase()};
+document.getElementById('reset').onclick=()=>{
+  Object.assign(P,DEF);syncUI();markPreset('Warm Film');
+  rot=0;flipH=false;aspect=null;document.getElementById('crop').value='';rebase();
 };
 
 const BLACK=[0.075,0.050,0.030], WHITE=[0.94,0.90,0.85];
-const cv = document.getElementById('cv'), ctx = cv.getContext('2d', {willReadFrequently:true});
-let srcImg=null, prevData=null, pw=0, ph=0, showOrig=false, pending=false;
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d',{willReadFrequently:true});
+let srcImg=null, base=null, showOrig=false, pending=false;
+const luma=(r,g,b)=>.2126*r+.7152*g+.0722*b;
 
-function luma(r,g,b){return .2126*r+.7152*g+.0722*b}
+function makeBase(maxDim){
+  const w=srcImg.width,h=srcImg.height, sw=rot%2?h:w, sh=rot%2?w:h;
+  let cw=sw, ch=sh;
+  if(aspect){const t=aspect[0]/aspect[1]; if(sw/sh>t) cw=Math.round(sh*t); else ch=Math.round(sw/t);}
+  const sc=Math.min(1,maxDim/Math.max(cw,ch));
+  const W=Math.max(1,Math.round(cw*sc)), H=Math.max(1,Math.round(ch*sc));
+  const c=document.createElement('canvas'); c.width=W; c.height=H;
+  const x=c.getContext('2d',{willReadFrequently:true});
+  x.translate(W/2,H/2); x.scale(sc,sc); x.rotate(rot*Math.PI/2); if(flipH)x.scale(-1,1);
+  x.drawImage(srcImg,-w/2,-h/2);
+  return x.getImageData(0,0,W,H);
+}
 
-// Xử lý 1 ImageData -> ImageData mới
-function process(src, seedGrain=true) {
-  const w=src.width, h=src.height, d=src.data, out=new ImageData(w,h), o=out.data;
-  const S=P.strength/100, k=P.warmth/100, f=P.fade/100, C=0.10*P.contrast/100, SAT=1-(1-0.92)*P.sat/100*1 + (P.sat>100? (P.sat-100)/100*0.0:0);
-  const satV = 0.92 * (P.sat/100);
-  const gr = 0.035*P.grain/100*S, vg = 0.22*P.vignette/100*S;
-  const gain=[1+0.04*k, 1, 1-0.07*k];
+function sharpenPass(img,amt){
+  const w=img.width,h=img.height,d=img.data,src=new Uint8ClampedArray(d);
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+    const i=(y*w+x)*4;
+    for(let c=0;c<3;c++){
+      const j=i+c;
+      const bl=(src[j-4]+src[j+4]+src[j-w*4]+src[j+w*4]+src[j])/5;
+      d[j]=src[j]+amt*(src[j]-bl);
+    }
+  }
+}
+
+function process(srcData){
+  const w=srcData.width,h=srcData.height,d=srcData.data,out=new ImageData(w,h),o=out.data;
+  const S=P.strength/100, k=P.warmth/100, f=P.fade/100, C=0.10*P.contrast/100, satV=0.92*P.sat/100;
+  const gr=0.035*P.grain/100*S, vg=0.22*P.vignette/100*S;
+  const EV=Math.pow(2,P.exposure/100*1.2), HL=P.highlights/100*0.25, SH=P.shadows/100*0.25, T=P.tint/100*0.03;
+  const gain=[1+0.04*k,1,1-0.07*k];
   const blk=BLACK.map(v=>v*f), wht=WHITE.map(v=>1-(1-v)*f);
   const cx=w/2, cy=h/2;
-  for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const i=(y*w+x)*4;
-    const r0=d[i]/255, g0=d[i+1]/255, b0=d[i+2]/255;
+    // chỉnh sáng/tối/tint (áp dụng đầy đủ, không phụ thuộc "độ mạnh")
+    let r0=d[i]/255*EV, g0=d[i+1]/255*EV, b0=d[i+2]/255*EV;
+    const l0=Math.min(1,Math.max(0,luma(r0,g0,b0)));
+    const dl=HL*l0*l0+SH*(1-l0)*(1-l0);
+    r0=Math.min(1,Math.max(0,r0+dl+T)); g0=Math.min(1,Math.max(0,g0+dl-T*1.3)); b0=Math.min(1,Math.max(0,b0+dl+T));
+    // filter
     let r=Math.min(1,r0*gain[0]), g=Math.min(1,g0*gain[1]), b=Math.min(1,b0*gain[2]);
     let l=luma(r,g,b);
-    const c=l + C*(l-0.5)*(1-Math.abs(2*l-1))*2;
-    const m=c/Math.max(l,1e-4); r*=m; g*=m; b*=m;
+    const c=l+C*(l-0.5)*(1-Math.abs(2*l-1))*2, m=c/Math.max(l,1e-4); r*=m;g*=m;b*=m;
     const l2=Math.min(1,Math.max(0,luma(r,g,b))), s=(1-l2)*(1-l2), hh=l2*l2;
     r+=s*0.020+hh*0.010; g+=s*0.004+hh*0.005; b+=s*(-0.008*k)+hh*(-0.010*k);
     const gl=luma(r,g,b);
     r=gl+(r-gl)*satV; g=gl+(g-gl)*satV; b=gl+(b-gl)*satV;
-    r=Math.min(1,Math.max(0,r)); g=Math.min(1,Math.max(0,g)); b=Math.min(1,Math.max(0,b));
+    r=Math.min(1,Math.max(0,r));g=Math.min(1,Math.max(0,g));b=Math.min(1,Math.max(0,b));
     r=blk[0]+r*(wht[0]-blk[0]); g=blk[1]+g*(wht[1]-blk[1]); b=blk[2]+b*(wht[2]-blk[2]);
     r=r0+(r-r0)*S; g=g0+(g-g0)*S; b=b0+(b-b0)*S;
-    if (vg>0) {
-      const dx=(x-cx)/cx, dy=(y-cy)/cy, rr=Math.sqrt(dx*dx+dy*dy)/1.414;
-      const v=1-vg*Math.pow(rr,2.2); r*=v; g*=v; b*=v;
-    }
-    if (gr>0) {
-      const n=(Math.random()+Math.random()+Math.random()-1.5)*2*gr*(1-Math.abs((r+g+b)/3-0.5)*1.2);
-      r+=n; g+=n; b+=n;
-    }
-    o[i]=Math.max(0,Math.min(255,r*255+.5)); o[i+1]=Math.max(0,Math.min(255,g*255+.5)); o[i+2]=Math.max(0,Math.min(255,b*255+.5)); o[i+3]=255;
+    if(vg>0){const dx=(x-cx)/cx,dy=(y-cy)/cy,rr=Math.sqrt(dx*dx+dy*dy)/1.414,v=1-vg*Math.pow(rr,2.2);r*=v;g*=v;b*=v}
+    if(gr>0){const n=(Math.random()+Math.random()+Math.random()-1.5)*2*gr*(1-Math.abs((r+g+b)/3-0.5)*1.2);r+=n;g+=n;b+=n}
+    o[i]=Math.max(0,Math.min(255,r*255+.5));o[i+1]=Math.max(0,Math.min(255,g*255+.5));o[i+2]=Math.max(0,Math.min(255,b*255+.5));o[i+3]=255;
   }
+  if(P.sharpen>0) sharpenPass(out,P.sharpen/100*1.2);
   return out;
 }
 
-function render() {
-  pending=false;
-  if (!prevData) return;
-  ctx.putImageData(showOrig ? prevData : process(prevData), 0, 0);
-}
-function schedule(){ if(!pending){pending=true; requestAnimationFrame(render);} }
+function render(){pending=false; if(!base)return; ctx.putImageData(showOrig?base:process(base),0,0)}
+function schedule(){if(!pending){pending=true;requestAnimationFrame(render)}}
+function rebase(){ if(!srcImg)return; base=makeBase(1100); cv.width=base.width; cv.height=base.height; schedule(); }
 
-function loadFile(file) {
-  if (!file || !file.type.startsWith('image/')) return;
-  const img = new Image();
-  img.onload = () => {
-    srcImg = img;
-    const sc = Math.min(1, 1400/Math.max(img.width,img.height));
-    pw=Math.round(img.width*sc); ph=Math.round(img.height*sc);
-    cv.width=pw; cv.height=ph;
-    ctx.drawImage(img,0,0,pw,ph);
-    prevData = ctx.getImageData(0,0,pw,ph);
+function loadFile(file){
+  if(!file||!file.type.startsWith('image/'))return;
+  const img=new Image();
+  img.onload=()=>{
+    srcImg=img; rot=0; flipH=false; aspect=null; document.getElementById('crop').value='';
     cv.style.display='block'; document.getElementById('drop').style.display='none';
     document.getElementById('cmp').disabled=false; document.getElementById('save').disabled=false;
-    schedule();
+    rebase();
   };
-  img.src = URL.createObjectURL(file);
+  img.src=URL.createObjectURL(file);
 }
 const fileEl=document.getElementById('file'), drop=document.getElementById('drop');
 fileEl.onchange=e=>loadFile(e.target.files[0]);
@@ -140,29 +204,30 @@ drop.onclick=()=>fileEl.click();
 ['dragleave','drop'].forEach(ev=>document.body.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
 document.body.addEventListener('drop',e=>loadFile(e.dataTransfer.files[0]));
 
+const cmp=document.getElementById('cmp'),tag=document.getElementById('tag');
+const down=()=>{showOrig=true;tag.style.display='block';schedule()},up=()=>{showOrig=false;tag.style.display='none';schedule()};
+cmp.addEventListener('mousedown',down);window.addEventListener('mouseup',up);
+cmp.addEventListener('touchstart',e=>{e.preventDefault();down()});cmp.addEventListener('touchend',up);
+
+document.getElementById('save').onclick=()=>{
+  const btn=document.getElementById('save');btn.textContent='Đang xử lý…';btn.disabled=true;
+  setTimeout(()=>{
+    const full=makeBase(100000), out=process(full);
+    const c=document.createElement('canvas');c.width=out.width;c.height=out.height;c.getContext('2d').putImageData(out,0,0);
+    c.toBlob(b=>{
+      window._blob=b;const rd=new FileReader();
+      rd.onload=()=>{document.getElementById('resimg').src=rd.result;document.getElementById('res').style.display='flex'};
+      rd.readAsDataURL(b);
+      btn.textContent='Tạo ảnh để lưu';btn.disabled=false;
+    },'image/jpeg',0.95);
+  },30);
+};
 document.getElementById('share').onclick=async()=>{
   const f=new File([window._blob],'anh_film.jpg',{type:'image/jpeg'});
   try{
-    if(navigator.canShare&&navigator.canShare({files:[f]})) await navigator.share({files:[f]});
-    else { const a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download='anh_film.jpg'; a.click(); }
+    if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f]});
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download='anh_film.jpg';a.click()}
   }catch(e){}
-};
-const cmp=document.getElementById('cmp'), tag=document.getElementById('tag');
-const down=()=>{showOrig=true;tag.style.display='block';schedule()}, up=()=>{showOrig=false;tag.style.display='none';schedule()};
-cmp.addEventListener('mousedown',down); window.addEventListener('mouseup',up);
-cmp.addEventListener('touchstart',e=>{e.preventDefault();down()}); cmp.addEventListener('touchend',up);
-
-document.getElementById('save').onclick = () => {
-  const btn=document.getElementById('save'); btn.textContent='Đang xử lý…'; btn.disabled=true;
-  setTimeout(()=>{
-    const c=document.createElement('canvas'); c.width=srcImg.width; c.height=srcImg.height;
-    const cx=c.getContext('2d'); cx.drawImage(srcImg,0,0);
-    cx.putImageData(process(cx.getImageData(0,0,c.width,c.height)),0,0);
-    c.toBlob(b=>{
-      window._blob=b; const rd=new FileReader(); rd.onload=()=>{document.getElementById('resimg').src=rd.result; document.getElementById('res').style.display='flex';}; rd.readAsDataURL(b);
-      btn.textContent='Tạo ảnh để lưu'; btn.disabled=false;
-    },'image/jpeg',0.95);
-  },30);
 };
 </script>
 </body>
