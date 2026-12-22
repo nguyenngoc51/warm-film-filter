@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DSCO</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23241d17'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23e8a05a' stroke-width='9'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23e8a05a'/%3E%3C/svg%3E">
-<meta name="claude:search" content="DSCO is a photo editor that runs in the browser: load a picture and apply a warm, faded film look with presets, exposure, highlights, shadows, tint, sharpen, vignette, grain, rotate, flip and crop. Works on phone and desktop; similar to a Lightroom preset or Instagram filter.">
+<meta name="claude:search" content="DSCO is a photo editor that runs in the browser: load a picture and apply a warm, faded film look with presets, exposure, highlights, shadows, tint, sharpen, vignette, grain, rotate, flip and crop. Handles many photos at once: copy settings to all, batch export. Works on phone and desktop; similar to a Lightroom preset or Instagram filter.">
 <style>
   *{box-sizing:border-box}
   body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:#1b1612;color:#eadfd2;display:flex;height:100vh}
@@ -22,7 +22,17 @@
   .row button,.row select{flex:1;min-width:60px;margin:0;padding:8px 4px;font-size:13px}
   select{border:0;border-radius:8px;background:#3a3027;color:#eadfd2}
   .chip.on{background:#e0914a;color:#2a1a0c}
-  #main{flex:1;display:flex;align-items:center;justify-content:center;padding:16px;position:relative}
+  #main{flex:1;min-width:0;display:flex;flex-direction:column;padding:16px;position:relative}
+  #stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+  #strip{display:none;gap:8px;overflow-x:auto;padding:10px 2px 2px;flex:none}
+  .th{position:relative;flex:none;width:58px;height:58px;border-radius:8px;overflow:hidden;border:2px solid transparent;cursor:pointer;background:#2a221b}
+  .th.on{border-color:#e0914a}
+  .th img{width:100%;height:100%;object-fit:cover;display:block}
+  .th b{position:absolute;top:0;right:0;background:#000b;color:#fff;width:20px;height:20px;font-size:13px;text-align:center;line-height:20px;border-radius:0 0 0 7px}
+  .th.add{border:2px dashed #6b5640;color:#b9a58e;font-size:26px;display:flex;align-items:center;justify-content:center}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#000d;color:#f3c58a;padding:8px 16px;border-radius:18px;font-size:13px;display:none;z-index:20}
+  #resgrid{display:none;flex-wrap:wrap;gap:8px;justify-content:center;max-height:60vh;overflow:auto;margin-bottom:6px}
+  #resgrid img{height:110px;max-width:none;border-radius:5px}
   canvas{max-width:100%;max-height:100%;box-shadow:0 8px 30px #000a;display:none}
   #drop{border:2px dashed #6b5640;border-radius:14px;padding:60px 40px;text-align:center;color:#b9a58e;cursor:pointer}
   #drop.over{border-color:#e0914a;color:#f3c58a}
@@ -32,7 +42,7 @@
   #tag{position:absolute;top:24px;left:28px;background:#000a;padding:4px 10px;border-radius:6px;font-size:12px;display:none}
   small{display:block;margin-top:12px;color:#8d7b68;font-size:12px}
   input[type=file]{display:none}
-  @media(max-width:700px){body{flex-direction:column;height:auto;min-height:100vh}#side{width:100%;order:2}#main{order:1;min-height:50vh;padding:8px;position:sticky;top:0;background:#1b1612;z-index:2}canvas{max-height:55vh}}
+  @media(max-width:700px){body{flex-direction:column;height:auto;min-height:100vh}#side{width:100%;order:2}#main{order:1;min-height:50vh;padding:8px;position:sticky;top:0;background:#1b1612;z-index:2}canvas{max-height:46vh}}
   #res{position:fixed;inset:0;background:#000e;display:none;flex-direction:column;align-items:center;justify-content:center;padding:14px;z-index:9}
   #res img{max-width:100%;max-height:68vh;border-radius:6px}
   #res p{margin:0 0 10px;text-align:center;color:#f3c58a}
@@ -50,8 +60,12 @@
 <circle cx="182" cy="32" r="4.5" fill="url(#lg)"/></symbol></defs></svg>
 <div id="side">
   <h1 aria-label="DSCO"><svg width="112" height="34" role="img"><use href="#logo"/></svg></h1>
-  <label class="btn" for="file" style="margin-top:0">Chọn ảnh…</label>
-  <input type="file" id="file" accept="image/*">
+  <label class="btn" for="file" style="margin-top:0">Chọn ảnh (được nhiều ảnh)…</label>
+  <input type="file" id="file" accept="image/*" multiple>
+  <div id="multi" style="display:none"><h2>Nhiều ảnh</h2>
+    <div class="row"><button class="sec" id="cpy">Chép thông số</button><button class="sec" id="pst" disabled>Dán vào ảnh này</button></div>
+    <button class="sec" id="all">Áp dụng cho tất cả ảnh</button>
+    <small style="margin-top:6px">Chỉnh một ảnh, rồi áp dụng cho cả bộ. Xoay và vị trí cắt vẫn riêng từng ảnh.</small></div>
 
   <h2>Kiểu có sẵn</h2>
   <div class="row" id="presets"></div>
@@ -65,16 +79,21 @@
   <div id="ctrls"></div>
   <button id="cmp" class="sec" disabled>Giữ để xem ảnh gốc</button>
   <button id="reset" class="sec">Đặt lại tất cả</button>
+  <button id="saveOne" class="sec" style="display:none" disabled>Lưu ảnh này</button>
   <button id="save" disabled>Tạo ảnh để lưu</button>
   <small>Ảnh được xử lý ngay trên thiết bị, không gửi đi đâu. Ảnh lưu ra giữ nguyên độ phân giải gốc.</small>
 </div>
 <div id="main">
+ <div id="stage">
   <div id="drop"><svg width="210" height="64" style="display:block;margin:0 auto 18px;opacity:.9"><use href="#logo"/></svg>Kéo thả ảnh vào đây<br>hoặc bấm để chọn</div>
   <canvas id="cv"></canvas>
   <div id="tag">Ảnh gốc</div>
   <div id="hint">✋ Kéo ảnh để dời vùng cắt</div>
+ </div>
+ <div id="strip"></div>
 </div>
-<div id="res"><p>Bấm <b>Lưu vào Ảnh</b> → chọn <b>Lưu hình ảnh</b>. Hoặc nhấn giữ vào ảnh.</p><img id="resimg" alt=""><button id="share" style="margin:10px 0">Lưu vào Ảnh / Chia sẻ</button><button class="sec" onclick="document.getElementById('res').style.display='none'">Đóng</button></div>
+<div id="toast"></div>
+<div id="res"><p id="resmsg">Bấm <b>Lưu vào Ảnh</b> → chọn <b>Lưu hình ảnh</b>. Hoặc nhấn giữ vào ảnh.</p><div id="resgrid"></div><img id="resimg" alt=""><button id="share" style="margin:10px 0">Lưu vào Ảnh / Chia sẻ</button><button class="sec" onclick="document.getElementById('res').style.display='none'">Đóng</button></div>
 
 <script>
 // key, nhãn, min, max, mặc định, nhóm
@@ -120,7 +139,8 @@ frow.querySelector('#fstyle').onchange=e=>{frameStyle=e.target.value;if(+P.frame
 frow.querySelector('#fcolor').onchange=e=>{frameColor=e.target.value;if(+P.frame===0){P.frame=6;syncUI()}schedule()};
 function syncUI(){for(const k in DEF){ if(!document.getElementById('r_'+k))continue;document.getElementById('r_'+k).value=P[k];document.getElementById('v_'+k).textContent=P[k]}}
 const presetsEl=document.getElementById('presets');
-function markPreset(n){[...presetsEl.children].forEach(b=>b.classList.toggle('on',b.textContent===n))}
+let curPreset='Warm Film';
+function markPreset(n){curPreset=n;[...presetsEl.children].forEach(b=>b.classList.toggle('on',b.textContent===n))}
 for(const n in PRESETS){
   const b=document.createElement('button');b.className='sec chip';b.textContent=n;
   b.onclick=()=>{const fr=P.frame,pr=PRESETS[n];look=pr.look||'warm';Object.assign(P,DEF,pr,{frame:fr});delete P.look;syncUI();markPreset(n);schedule()};
@@ -327,47 +347,166 @@ function updateCropUI(){
   cv.addEventListener('pointerup',end);
   cv.addEventListener('pointercancel',end);
 })();
-function loadFile(file){
-  if(!file||!file.type.startsWith('image/'))return;
-  const img=new Image();
-  img.onload=()=>{
-    srcImg=img; rot=0; flipH=false; aspect=null; panX=0; panY=0; document.getElementById('crop').value=''; updateCropUI();
-    cv.style.display='block'; document.getElementById('drop').style.display='none';
-    document.getElementById('cmp').disabled=false; document.getElementById('save').disabled=false;
-    rebase();
-  };
-  img.src=URL.createObjectURL(file);
+// ===== nhiều ảnh =====
+const items=[]; let cur=-1, clip=null;
+const fileEl=document.getElementById('file'), drop=document.getElementById('drop'), stripEl=document.getElementById('strip');
+const getSettings=()=>({P:{...P},look,rot,flipH,aspect:aspect?[...aspect]:null,panX,panY,frameStyle,frameColor,preset:curPreset});
+function setGlobals(s){Object.assign(P,DEF,s.P);look=s.look;rot=s.rot;flipH=s.flipH;aspect=s.aspect?[...s.aspect]:null;panX=s.panX;panY=s.panY;frameStyle=s.frameStyle;frameColor=s.frameColor}
+function syncAllUI(s){syncUI();document.getElementById('fstyle').value=frameStyle;document.getElementById('fcolor').value=frameColor;document.getElementById('crop').value=aspect?aspect.join(':'):'';markPreset(s&&s.preset!==undefined?s.preset:curPreset);updateCropUI()}
+const lookOf=s=>({P:{...s.P},look:s.look,aspect:s.aspect?[...s.aspect]:null,frameStyle:s.frameStyle,frameColor:s.frameColor,preset:s.preset});
+function applyLook(t,l){t.P={...l.P};t.look=l.look;t.aspect=l.aspect?[...l.aspect]:null;t.frameStyle=l.frameStyle;t.frameColor=l.frameColor;t.preset=l.preset;t.panX=0;t.panY=0}
+const loadImg=url=>new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});
+let toastT=null;
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',2200)}
+
+function refreshButtons(){
+  const n=items.length, has=cur>=0;
+  document.getElementById('multi').style.display=n>1?'block':'none';
+  document.getElementById('pst').disabled=!clip||!has;
+  const save=document.getElementById('save'), one=document.getElementById('saveOne');
+  save.disabled=!has; one.disabled=!has;
+  one.style.display=n>1?'block':'none';
+  save.textContent=n>1?`Lưu tất cả (${n} ảnh)`:'Tạo ảnh để lưu';
 }
-const fileEl=document.getElementById('file'), drop=document.getElementById('drop');
-fileEl.onchange=e=>loadFile(e.target.files[0]);
+function renderStrip(){
+  stripEl.innerHTML='';
+  stripEl.style.display=items.length?'flex':'none';
+  items.forEach((it,i)=>{
+    const d=document.createElement('div');d.className='th'+(i===cur?' on':'');
+    d.innerHTML=(it.thumb?`<img src="${it.thumb}" alt="">`:'')+'<b title="Bỏ ảnh">×</b>';
+    d.onclick=()=>selectItem(i);
+    d.querySelector('b').onclick=e=>{e.stopPropagation();removeItem(i)};
+    stripEl.appendChild(d);
+  });
+  if(items.length){const a=document.createElement('div');a.className='th add';a.textContent='+';a.onclick=()=>fileEl.click();stripEl.appendChild(a)}
+  const on=stripEl.querySelector('.th.on'); if(on&&on.scrollIntoView)on.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+async function selectItem(i){
+  if(i<0||i>=items.length)return;
+  if(cur>=0&&items[cur])items[cur].settings=getSettings();
+  cur=i; const it=items[i];
+  setGlobals(it.settings); syncAllUI(it.settings); renderStrip(); refreshButtons();
+  let img; try{img=await loadImg(it.url)}catch(e){toast('Không mở được ảnh này');return}
+  if(cur!==i)return;
+  srcImg=img;
+  cv.style.display='block'; drop.style.display='none';
+  document.getElementById('cmp').disabled=false;
+  rebase(); updateCropUI();
+}
+function removeItem(i){
+  URL.revokeObjectURL(items[i].url); items.splice(i,1);
+  if(!items.length){
+    cur=-1;srcImg=null;base=null;low=null;cv.style.display='none';drop.style.display='';
+    document.getElementById('cmp').disabled=true;renderStrip();refreshButtons();updateCropUI();return;
+  }
+  if(i<cur)cur--;
+  else if(i===cur){cur=-1;selectItem(Math.min(i,items.length-1));return}
+  renderStrip();refreshButtons();
+}
+async function addFiles(list){
+  const files=[...list].filter(f=>f.type.startsWith('image/'));
+  if(!files.length)return;
+  if(cur>=0&&items[cur])items[cur].settings=getSettings();
+  const base0=lookOf(getSettings()), first=items.length;
+  for(const f of files){
+    const st={...lookOf(base0),rot:0,flipH:false,panX:0,panY:0};
+    items.push({file:f,url:URL.createObjectURL(f),name:f.name.replace(/\.[^.]+$/,'')||'anh',settings:st,thumb:''});
+  }
+  refreshButtons(); await selectItem(first);
+  for(let i=first;i<items.length;i++){
+    const it=items[i];
+    try{
+      const im=await loadImg(it.url),c=document.createElement('canvas'),sc=116/Math.min(im.width,im.height);
+      c.width=Math.max(1,Math.round(im.width*sc));c.height=Math.max(1,Math.round(im.height*sc));
+      c.getContext('2d').drawImage(im,0,0,c.width,c.height);it.thumb=c.toDataURL('image/jpeg',.7);
+    }catch(e){}
+    if(items.includes(it))renderStrip();
+  }
+}
+fileEl.onchange=e=>{addFiles(e.target.files);fileEl.value=''};
 drop.onclick=()=>fileEl.click();
 ['dragover','dragenter'].forEach(ev=>document.body.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
 ['dragleave','drop'].forEach(ev=>document.body.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
-document.body.addEventListener('drop',e=>loadFile(e.dataTransfer.files[0]));
+document.body.addEventListener('drop',e=>addFiles(e.dataTransfer.files));
+
+document.getElementById('cpy').onclick=()=>{clip=lookOf(getSettings());refreshButtons();toast('Đã chép thông số')};
+document.getElementById('pst').onclick=()=>{
+  if(!clip||cur<0)return;
+  const s=getSettings();applyLook(s,clip);setGlobals(s);items[cur].settings=s;
+  syncAllUI(s);rebase();toast('Đã dán thông số');
+};
+document.getElementById('all').onclick=()=>{
+  if(cur<0)return;
+  items[cur].settings=getSettings();const l=lookOf(items[cur].settings);
+  items.forEach((it,i)=>{if(i!==cur)applyLook(it.settings,l)});
+  toast(`Đã áp dụng cho ${items.length-1} ảnh còn lại`);
+};
 
 const cmp=document.getElementById('cmp'),tag=document.getElementById('tag');
 const down=()=>{showOrig=true;tag.style.display='block';schedule()},up=()=>{showOrig=false;tag.style.display='none';schedule()};
 cmp.addEventListener('mousedown',down);window.addEventListener('mouseup',up);
 cmp.addEventListener('touchstart',e=>{e.preventDefault();down()});cmp.addEventListener('touchend',up);
 
-document.getElementById('save').onclick=()=>{
-  const btn=document.getElementById('save');btn.textContent='Đang xử lý…';btn.disabled=true;
-  setTimeout(()=>{
-    const full=makeBase(4096), out=process(full,Math.max(full.width,full.height)/Math.max(base.width,base.height)); _vm.key=null;_vm.map=null;_nz.key=null;_nz.map=null;
-    const c=document.createElement('canvas');compose(out,c);
-    c.toBlob(b=>{
-      window._blob=b;const rd=new FileReader();
-      rd.onload=()=>{document.getElementById('resimg').src=rd.result;document.getElementById('res').style.display='flex'};
-      rd.readAsDataURL(b);
-      btn.textContent='Tạo ảnh để lưu';btn.disabled=false;
-    },'image/jpeg',0.95);
-  },30);
-};
-document.getElementById('share').onclick=async()=>{
-  const f=new File([window._blob],'anh_film.jpg',{type:'image/jpeg'});
+// ===== xuất ảnh =====
+function cropMax(img){
+  const w=img.width,h=img.height,sw=rot%2?h:w,sh=rot%2?w:h;let cw=sw,ch=sh;
+  if(aspect){const t=aspect[0]/aspect[1];if(sw/sh>t)cw=Math.round(sh*t);else ch=Math.round(sw/t)}
+  return Math.max(cw,ch);
+}
+async function exportOne(it){
+  const keep=getSettings(), keepImg=srcImg, isCur=items[cur]===it;
   try{
-    if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f]});
-    else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download='anh_film.jpg';a.click()}
+    if(!isCur)setGlobals(it.settings);
+    const img=isCur&&keepImg?keepImg:await loadImg(it.url);
+    srcImg=img;
+    const m=cropMax(img), scale=Math.min(1,4096/m)/Math.min(1,PREV_HI/m);
+    const out=process(makeBase(4096),scale);
+    _vm.key=null;_vm.map=null;_nz.key=null;_nz.map=null;
+    const c=document.createElement('canvas');compose(out,c);
+    const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.95));
+    const th=document.createElement('canvas'),sc=240/Math.max(c.width,c.height);
+    th.width=Math.max(1,Math.round(c.width*sc));th.height=Math.max(1,Math.round(c.height*sc));
+    th.getContext('2d').drawImage(c,0,0,th.width,th.height);
+    return {blob,name:it.name+'_dsco.jpg',thumb:th.toDataURL('image/jpeg',.8)};
+  }finally{setGlobals(keep);srcImg=keepImg}
+}
+const tick=()=>new Promise(r=>setTimeout(r,30));
+let saving=false;
+async function runSave(all){
+  if(saving||cur<0)return; saving=true;
+  const bAll=document.getElementById('save'), bOne=document.getElementById('saveOne'), txt=bAll.textContent;
+  bAll.disabled=bOne.disabled=true;
+  items[cur].settings=getSettings();
+  const list=all?items.slice():[items[cur]], res=[];
+  try{
+    for(let i=0;i<list.length;i++){
+      (all?bAll:bOne).textContent=`Đang xử lý ${i+1}/${list.length}…`; await tick();
+      res.push(await exportOne(list[i]));
+    }
+    showResults(res);
+  }catch(e){toast('Có lỗi khi xử lý ảnh')}
+  finally{saving=false;bOne.textContent='Lưu ảnh này';bAll.disabled=bOne.disabled=false;refreshButtons()}
+}
+function showResults(res){
+  window._files=res.map(r=>new File([r.blob],r.name,{type:'image/jpeg'}));
+  const grid=document.getElementById('resgrid'), im=document.getElementById('resimg'), msg=document.getElementById('resmsg');
+  if(res.length===1){
+    grid.style.display='none';im.style.display='';
+    msg.innerHTML='Bấm <b>Lưu vào Ảnh</b> → chọn <b>Lưu hình ảnh</b>. Hoặc nhấn giữ vào ảnh.';
+    const rd=new FileReader();rd.onload=()=>{im.src=rd.result;document.getElementById('res').style.display='flex'};rd.readAsDataURL(res[0].blob);
+  }else{
+    im.style.display='none';grid.style.display='flex';grid.innerHTML=res.map(r=>`<img src="${r.thumb}" alt="">`).join('');
+    msg.innerHTML=`Đã xử lý <b>${res.length} ảnh</b>. Bấm <b>Lưu vào Ảnh</b> để lưu tất cả.`;
+    document.getElementById('res').style.display='flex';
+  }
+}
+document.getElementById('save').onclick=()=>runSave(items.length>1);
+document.getElementById('saveOne').onclick=()=>runSave(false);
+document.getElementById('share').onclick=async()=>{
+  const files=window._files||[];if(!files.length)return;
+  try{
+    if(navigator.canShare&&navigator.canShare({files}))await navigator.share({files});
+    else for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();await new Promise(r=>setTimeout(r,400))}
   }catch(e){}
 };
 </script>
