@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DSCO</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23241d17'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23e8a05a' stroke-width='9'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23e8a05a'/%3E%3C/svg%3E">
 <meta name="claude:search" content="DSCO is a photo editor that runs in the browser: load a picture and apply a warm, faded film look with presets, exposure, highlights, shadows, tint, sharpen, vignette, grain, rotate, flip and crop. Works on phone and desktop; similar to a Lightroom preset or Instagram filter.">
 <style>
   *{box-sizing:border-box}
   body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:#1b1612;color:#eadfd2;display:flex;height:100vh}
   #side{width:310px;padding:16px;background:#241d17;overflow:auto;flex:none}
-  h1{font-size:18px;margin:0 0 12px;color:#f3c58a}
+  h1{margin:0 0 14px;line-height:0}
   h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8d7b68;margin:18px 0 2px}
   label{display:block;font-size:13px;margin-top:10px}
   label span{float:right;color:#f3c58a}
@@ -36,8 +37,16 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6d3a0"/><stop offset="1" stop-color="#dd8a40"/></linearGradient>
+<symbol id="logo" viewBox="0 0 218 64"><g fill="none" stroke="url(#lg)" stroke-width="9" stroke-linejoin="miter">
+<path d="M10 10H24A22 22 0 0 1 24 54H10Z"/>
+<path stroke-linecap="round" stroke-linejoin="round" d="M92 18C88 12 82 10 74 10C64 10 58 15 58 22C58 29 64 31 74 32C84 33 90 36 90 43C90 50 84 54 74 54C66 54 60 52 56 46"/>
+<path stroke-linecap="butt" d="M139.6 16.4A22 22 0 1 0 139.6 47.6"/>
+<circle cx="182" cy="32" r="22"/></g>
+<circle cx="182" cy="32" r="4.5" fill="url(#lg)"/></symbol></defs></svg>
 <div id="side">
-  <h1>🎞 DSCO</h1>
+  <h1 aria-label="DSCO"><svg width="112" height="34" role="img"><use href="#logo"/></svg></h1>
   <label class="btn" for="file" style="margin-top:0">Chọn ảnh…</label>
   <input type="file" id="file" accept="image/*">
 
@@ -57,7 +66,7 @@
   <small>Ảnh được xử lý ngay trên thiết bị, không gửi đi đâu. Ảnh lưu ra giữ nguyên độ phân giải gốc.</small>
 </div>
 <div id="main">
-  <div id="drop">Kéo thả ảnh vào đây<br>hoặc bấm để chọn</div>
+  <div id="drop"><svg width="210" height="64" style="display:block;margin:0 auto 18px;opacity:.9"><use href="#logo"/></svg>Kéo thả ảnh vào đây<br>hoặc bấm để chọn</div>
   <canvas id="cv"></canvas>
   <div id="tag">Ảnh gốc</div>
 </div>
