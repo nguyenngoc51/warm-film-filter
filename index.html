@@ -26,6 +26,9 @@
   canvas{max-width:100%;max-height:100%;box-shadow:0 8px 30px #000a;display:none}
   #drop{border:2px dashed #6b5640;border-radius:14px;padding:60px 40px;text-align:center;color:#b9a58e;cursor:pointer}
   #drop.over{border-color:#e0914a;color:#f3c58a}
+  #hint{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);background:#000b;padding:5px 12px;border-radius:14px;font-size:12px;color:#f3c58a;display:none;pointer-events:none;z-index:3}
+  canvas.pan{cursor:grab;touch-action:none}
+  canvas.pan:active{cursor:grabbing}
   #tag{position:absolute;top:24px;left:28px;background:#000a;padding:4px 10px;border-radius:6px;font-size:12px;display:none}
   small{display:block;margin-top:12px;color:#8d7b68;font-size:12px}
   input[type=file]{display:none}
@@ -69,6 +72,7 @@
   <div id="drop"><svg width="210" height="64" style="display:block;margin:0 auto 18px;opacity:.9"><use href="#logo"/></svg>Kéo thả ảnh vào đây<br>hoặc bấm để chọn</div>
   <canvas id="cv"></canvas>
   <div id="tag">Ảnh gốc</div>
+  <div id="hint">✋ Kéo ảnh để dời vùng cắt</div>
 </div>
 <div id="res"><p>Bấm <b>Lưu vào Ảnh</b> → chọn <b>Lưu hình ảnh</b>. Hoặc nhấn giữ vào ảnh.</p><img id="resimg" alt=""><button id="share" style="margin:10px 0">Lưu vào Ảnh / Chia sẻ</button><button class="sec" onclick="document.getElementById('res').style.display='none'">Đóng</button></div>
 
@@ -106,7 +110,7 @@ SL.forEach(([k,lab,mn,mx,df,grp])=>{
   const l=document.createElement('label');
   l.innerHTML=`${lab}<span id="v_${k}">${df}</span><input type="range" id="r_${k}" min="${mn}" max="${mx}" value="${df}">`;
   ctrls.appendChild(l);
-  l.querySelector('input').addEventListener('input',e=>{P[k]=+e.target.value;document.getElementById('v_'+k).textContent=P[k];markPreset(null);schedule()});
+  l.querySelector('input').addEventListener('input',e=>{P[k]=+e.target.value;document.getElementById('v_'+k).textContent=P[k];markPreset(null);schedule(true)});
 });
 const frow=document.createElement('div');frow.className='row';
 frow.innerHTML='<select id="fstyle"><option value="even">Khung đều</option><option value="polaroid">Polaroid</option><option value="film">Phim 35mm</option><option value="scan">Scan phim</option></select><select id="fcolor"><option value="#ffffff">Trắng</option><option value="#f4ecdd">Kem</option><option value="#111111">Đen</option></select>';
@@ -125,19 +129,21 @@ for(const n in PRESETS){
 markPreset('Warm Film');
 
 // ---- hình học
-let rot=0, flipH=false, aspect=null;
-document.getElementById('rotL').onclick=()=>{rot=(rot+3)%4;rebase()};
-document.getElementById('rotR').onclick=()=>{rot=(rot+1)%4;rebase()};
-document.getElementById('flip').onclick=()=>{flipH=!flipH;rebase()};
-document.getElementById('crop').onchange=e=>{aspect=e.target.value?e.target.value.split(':').map(Number):null;rebase()};
+let rot=0, flipH=false, aspect=null, panX=0, panY=0, slack={x:0,y:0};
+const resetPan=()=>{panX=0;panY=0};
+document.getElementById('rotL').onclick=()=>{rot=(rot+3)%4;resetPan();rebase()};
+document.getElementById('rotR').onclick=()=>{rot=(rot+1)%4;resetPan();rebase()};
+document.getElementById('flip').onclick=()=>{flipH=!flipH;resetPan();rebase()};
+document.getElementById('crop').onchange=e=>{aspect=e.target.value?e.target.value.split(':').map(Number):null;resetPan();rebase();updateCropUI()};
 document.getElementById('reset').onclick=()=>{
   Object.assign(P,DEF);look='warm';frameStyle='even';frameColor='#ffffff';document.getElementById('fstyle').value='even';document.getElementById('fcolor').value='#ffffff';syncUI();markPreset('Warm Film');
-  rot=0;flipH=false;aspect=null;document.getElementById('crop').value='';rebase();
+  rot=0;flipH=false;aspect=null;resetPan();document.getElementById('crop').value='';rebase();updateCropUI();
 };
 
 const BLACK=[0.075,0.050,0.030], WHITE=[0.94,0.90,0.85];
 const cv=document.getElementById('cv'), ctx=cv.getContext('2d',{willReadFrequently:true});
-let srcImg=null, base=null, showOrig=false, pending=false;
+let srcImg=null, base=null, low=null, showOrig=false, pending=false, lowMode=false, lowTimer=null;
+const PREV_HI=matchMedia('(max-width:700px)').matches?800:1100, PREV_LO=420;
 const luma=(r,g,b)=>.2126*r+.7152*g+.0722*b;
 
 function makeBase(maxDim){
@@ -148,7 +154,8 @@ function makeBase(maxDim){
   const W=Math.max(1,Math.round(cw*sc)), H=Math.max(1,Math.round(ch*sc));
   const c=document.createElement('canvas'); c.width=W; c.height=H;
   const x=c.getContext('2d',{willReadFrequently:true});
-  x.translate(W/2,H/2); x.scale(sc,sc); x.rotate(rot*Math.PI/2); if(flipH)x.scale(-1,1);
+  const slX=(sw-cw)/2*sc, slY=(sh-ch)/2*sc; if(maxDim===PREV_HI)slack={x:slX,y:slY};
+  x.translate(W/2+panX*slX,H/2+panY*slY); x.scale(sc,sc); x.rotate(rot*Math.PI/2); if(flipH)x.scale(-1,1);
   x.drawImage(srcImg,-w/2,-h/2);
   return x.getImageData(0,0,W,H);
 }
@@ -165,6 +172,20 @@ function sharpenPass(img,amt,st){
   }
 }
 
+const _vm={};
+function vigMap(w,h){
+  const key=w+'x'+h; if(_vm.key===key)return _vm.map;
+  const m=new Float32Array(w*h),cx=w/2,cy=h/2;
+  for(let y=0;y<h;y++){const dy=(y-cy)/cy,dy2=dy*dy;for(let x=0;x<w;x++){const dx=(x-cx)/cx;m[y*w+x]=Math.pow(Math.sqrt(dx*dx+dy2)/1.414,2.2)}}
+  _vm.key=key;_vm.map=m;return m;
+}
+const _nz={};
+function noiseMap(n,key){
+  if(_nz.key===key&&_nz.map.length===n)return _nz.map;
+  const m=new Float32Array(n);for(let q=0;q<n;q++)m[q]=(Math.random()+Math.random()+Math.random()-1.5)*2;
+  if(n<2.5e6){_nz.key=key;_nz.map=m}
+  return m;
+}
 const LOOKS={
   warm:{gain:[1.04,1,0.93],black:[0.075,0.050,0.030],white:[0.94,0.90,0.85],contrast:0.10,sh:[0.020,0.004,-0.008],hi:[0.010,0.005,-0.010],sat:0.92,ox:0,grain:1},
   cool:{gain:[0.97,1,1.05],black:[0.030,0.034,0.045],white:[0.92,0.91,0.92],contrast:0.22,sh:[-0.012,0.004,0.024],hi:[0.018,0.007,-0.012],sat:1.05,ox:0.35,grain:1.4}
@@ -183,7 +204,8 @@ function process(srcData,scale){
   const cx=w/2, cy=h/2;
   // hạt phim tính theo ô (cell) để ảnh lớn có hạt to tương đương bản xem trước
   const gw=Math.ceil(w/scale)+1, gh=Math.ceil(h/scale)+1;
-  let noise=null; if(gr>0){noise=new Float32Array(gw*gh);for(let q=0;q<noise.length;q++)noise[q]=(Math.random()+Math.random()+Math.random()-1.5)*2}
+  const noise=gr>0?noiseMap(gw*gh,gw+'x'+gh):null;
+  const vm=vg>0?vigMap(w,h):null;
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const i=(y*w+x)*4;
     let r0=d[i]/255*EV, g0=d[i+1]/255*EV, b0=d[i+2]/255*EV;
@@ -202,7 +224,7 @@ function process(srcData,scale){
     r=Math.min(1,Math.max(0,r));g=Math.min(1,Math.max(0,g));b=Math.min(1,Math.max(0,b));
     r=blk[0]+r*(wht[0]-blk[0]); g=blk[1]+g*(wht[1]-blk[1]); b=blk[2]+b*(wht[2]-blk[2]);
     r=r0+(r-r0)*S; g=g0+(g-g0)*S; b=b0+(b-b0)*S;
-    if(vg>0){const dx=(x-cx)/cx,dy=(y-cy)/cy,rr=Math.sqrt(dx*dx+dy*dy)/1.414,v=1-vg*Math.pow(rr,2.2);r*=v;g*=v;b*=v}
+    if(vm){const v=1-vg*vm[y*w+x];r*=v;g*=v;b*=v}
     if(gr>0){const n=noise[((y/scale)|0)*gw+((x/scale)|0)]*gr*(1-Math.abs((r+g+b)/3-0.5)*1.2);r+=n;g+=n;b+=n}
     o[i]=Math.max(0,Math.min(255,r*255+.5));o[i+1]=Math.max(0,Math.min(255,g*255+.5));o[i+2]=Math.max(0,Math.min(255,b*255+.5));o[i+3]=255;
   }
@@ -263,15 +285,53 @@ function compose(img,target){
   const tmp=document.createElement('canvas');tmp.width=w;tmp.height=h;tmp.getContext('2d').putImageData(img,0,0);
   tc.drawImage(tmp,t,t);
 }
-function render(){pending=false; if(!base)return; compose(showOrig?base:process(base),cv)}
-function schedule(){if(!pending){pending=true;requestAnimationFrame(render)}}
-function rebase(){ if(!srcImg)return; base=makeBase(1100); schedule(); }
+function render(){
+  pending=false; if(!base)return;
+  const src=showOrig?base:(lowMode&&low?low:base);
+  compose(showOrig?base:process(src),cv);
+  if(!lowMode||showOrig){cv.style.width=cv.width+'px'}
+}
+function schedule(fast){
+  if(fast){lowMode=true;clearTimeout(lowTimer);lowTimer=setTimeout(()=>{lowMode=false;schedule()},200)}
+  if(!pending){pending=true;requestAnimationFrame(render)}
+}
+function rebase(){ if(!srcImg)return; base=makeBase(PREV_HI); low=makeBase(PREV_LO); schedule(); }
 
+function updateCropUI(){
+  const on=!!aspect;
+  cv.classList.toggle('pan',on);
+  document.getElementById('hint').style.display=on&&srcImg?'block':'none';
+}
+(function(){
+  let drag=null, t=null;
+  cv.addEventListener('pointerdown',e=>{
+    if(!aspect||!base)return;
+    if(slack.x<1&&slack.y<1)return;
+    drag={x:e.clientX,y:e.clientY,px:panX,py:panY};
+    try{cv.setPointerCapture(e.pointerId)}catch(_){}
+    e.preventDefault();
+  });
+  cv.addEventListener('pointermove',e=>{
+    if(!drag)return;
+    const rect=cv.getBoundingClientRect(), hiW=parseFloat(cv.style.width)||cv.width;
+    const k=hiW/rect.width; // px ảnh xem trước / px màn hình
+    const dx=(e.clientX-drag.x)*k, dy=(e.clientY-drag.y)*k;
+    panX=slack.x>=1?Math.max(-1,Math.min(1,drag.px+dx/slack.x)):0;
+    panY=slack.y>=1?Math.max(-1,Math.min(1,drag.py+dy/slack.y)):0;
+    low=makeBase(PREV_LO); lowMode=true; clearTimeout(lowTimer); schedule();
+  });
+  const end=()=>{
+    if(!drag)return; drag=null;
+    base=makeBase(PREV_HI); low=makeBase(PREV_LO); lowMode=false; schedule();
+  };
+  cv.addEventListener('pointerup',end);
+  cv.addEventListener('pointercancel',end);
+})();
 function loadFile(file){
   if(!file||!file.type.startsWith('image/'))return;
   const img=new Image();
   img.onload=()=>{
-    srcImg=img; rot=0; flipH=false; aspect=null; document.getElementById('crop').value='';
+    srcImg=img; rot=0; flipH=false; aspect=null; panX=0; panY=0; document.getElementById('crop').value=''; updateCropUI();
     cv.style.display='block'; document.getElementById('drop').style.display='none';
     document.getElementById('cmp').disabled=false; document.getElementById('save').disabled=false;
     rebase();
@@ -293,7 +353,7 @@ cmp.addEventListener('touchstart',e=>{e.preventDefault();down()});cmp.addEventLi
 document.getElementById('save').onclick=()=>{
   const btn=document.getElementById('save');btn.textContent='Đang xử lý…';btn.disabled=true;
   setTimeout(()=>{
-    const full=makeBase(4096), out=process(full,Math.max(full.width,full.height)/Math.max(base.width,base.height));
+    const full=makeBase(4096), out=process(full,Math.max(full.width,full.height)/Math.max(base.width,base.height)); _vm.key=null;_vm.map=null;_nz.key=null;_nz.map=null;
     const c=document.createElement('canvas');compose(out,c);
     c.toBlob(b=>{
       window._blob=b;const rd=new FileReader();
