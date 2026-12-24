@@ -10,7 +10,7 @@ Warm, faded, grainy: the look of real film in a few taps. Your photos never leav
 
 ## Features
 
-- **Film looks:** Warm Film, Film Xanh (cool daylight), Hoàng hôn, Mờ ảo, Đen trắng and more, each fully adjustable
+- **Film looks:** Warm Film, Film Xanh (cool daylight), Film Đêm (warm night portrait), Hoàng hôn, Mờ ảo, Đen trắng and more, each fully adjustable
 - **Real film feel:** lifted blacks, cream highlights, split-toning, grain and vignette that stay the same in the exported file
 - **Manual edit:** exposure, contrast, highlights, shadows, tint, saturation, warmth, sharpen
 - **Frames:** even border, Polaroid, 35 mm film strip with sprocket holes, rough scanned-negative edge
